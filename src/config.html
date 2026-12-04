@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClickUp for Pebble</title>
+<style>
+:root {color-scheme:light dark} body {font:16px system-ui,sans-serif; margin:0; padding:22px;max-width:580px}
+h1{font-size:23px;margin:0 0 8px} p{line-height:1.45;color:inherit} label{display:block;margin:20px 0 8px;font-weight:600}
+button,select,input{font:inherit;border-radius:9px;padding:12px;width:100%;box-sizing:border-box}
+button{border:0;background:#603bcc;color:#fff;margin-top:12px} button.alt{background:#777;color:white}
+select{background:transparent;color:inherit;border:1px solid #888} [hidden]{display:none!important}
+#status{padding:12px;border-radius:9px;background:rgba(128,128,128,.15);margin-top:16px}
+.small{font-size:13px;opacity:.8}
+</style></head><body>
+<h1>ClickUp for Pebble</h1>
+<p>Tasks are assigned to you in your chosen workspace.</p>
+<div id="sign-in" hidden>
+<button id="connect">Connect ClickUp</button>
+<details>
+<summary>Use a personal API token</summary>
+<label for="token">ClickUp API token</label>
+<input id="token" type="password" autocomplete="off" spellcheck="false">
+<button id="connect-token" class="alt">Connect with API token</button>
+</details>
+</div>
+<div id="choices" hidden><label for="workspace">Default workspace</label><select id="workspace"></select>
+<div id="list-choice" hidden>
+<label for="list">Default List</label><select id="list"></select>
+<p class="small">A specific destination from Index overrides the default List.</p>
+</div>
+<button id="disconnect" class="alt">Disconnect ClickUp</button></div>
+<div id="status" role="status">Starting plugin…</div>
+<script>
+(function(){
+ var connect=document.getElementById('connect'), choices=document.getElementById('choices');
+ var select=document.getElementById('workspace'), disconnect=document.getElementById('disconnect'), status=document.getElementById('status');
+ var listChoice=document.getElementById('list-choice'), list=document.getElementById('list');
+ var signIn=document.getElementById('sign-in'), token=document.getElementById('token'), connectToken=document.getElementById('connect-token');
+ var savedWorkspace='', savedList='';
+ async function send(message){return Pebble.sendMessage('plugin',message);}
+ function message(text){status.textContent=text;}
+ function addOption(control,value,label){
+   var option=document.createElement('option');option.value=value;option.textContent=label;control.appendChild(option);
+   return option;
+ }
+ function busy(value){select.disabled=value;list.disabled=value;disconnect.disabled=value;connect.disabled=value;connectToken.disabled=value;token.disabled=value;}
+ async function loadLists(){
+   listChoice.hidden=true;
+   if(!savedWorkspace){message('Select a workspace to enable ClickUp for Index.');return;}
+   message('Loading ClickUp lists…');
+   var response=await send({type:'lists',workspace:savedWorkspace});
+   if(response.error && typeof response.selected!=='string')throw Error(response.error);
+   savedList=response.selected||'';
+   list.replaceChildren();
+   addOption(list,'','Choose a List').disabled=true;
+   (response.lists||[]).forEach(function(p){addOption(list,p.id,p.label);});
+   var unavailable=savedList && !(response.lists||[]).some(function(p){return String(p.id)===savedList;});
+   if(unavailable)addOption(list,savedList,'Saved list unavailable').disabled=true;
+   list.value=savedList;
+   listChoice.hidden=false;
+   message(response.error || (!response.lists.length ? 'No Lists are available in this workspace.' :
+     unavailable ? 'Choose another default List.' : savedList ? 'Ready to create ClickUp tasks.' : 'Choose a default List.'));
+ }
+ async function load(){
+   listChoice.hidden=true;
+   var state=await send({type:'status'}); if(state.error)throw Error(state.error);
+   signIn.hidden=state.connected;choices.hidden=!state.connected;
+   if(!state.connected){message('Not connected. Sign in with ClickUp to continue.');return;}
+   var response=await send({type:'workspaces'});if(response.error)throw Error(response.error);
+   select.replaceChildren();
+   addOption(select,'','Choose a workspace').disabled=true;
+   (response.workspaces||[]).forEach(function(w){addOption(select,w.id,w.name);});
+   savedWorkspace=response.selected||'';
+   select.value=savedWorkspace;
+   await loadLists();
+ }
+ connect.onclick=async function(){connect.disabled=true;busy(true);message('Opening ClickUp authorization…');
+   try{var r=await send({type:'connect'});if(r.error)throw Error(r.error);await load();}
+   catch(e){message(e.message||String(e));}finally{connect.disabled=false;busy(false);}
+ };
+ connectToken.onclick=async function(){
+   if(!token.value.trim()){message('Enter your ClickUp API token.');return;}
+   var value=token.value;token.value='';busy(true);message('Checking ClickUp API token…');
+   try{var r=await send({type:'connect_personal',token:value});if(r.error)throw Error(r.error);await load();}
+   catch(e){message(e.message||String(e));}finally{busy(false);}
+ };
+ select.onchange=async function(){if(!select.value)return;busy(true);
+   try{var r=await send({type:'select_workspace',id:select.value});if(r.error)throw Error(r.error);
+     savedWorkspace=r.workspace;await loadLists();}
+   catch(e){select.value=savedWorkspace;message(e.message||String(e));}finally{busy(false);}
+ };
+ list.onchange=async function(){busy(true);
+   try{var r=await send({type:'select_list',workspace:savedWorkspace,id:list.value});if(r.error)throw Error(r.error);
+     savedList=r.selected;
+     var unavailable=Array.prototype.find.call(list.options,function(o){return o.disabled && o.value;});
+     if(unavailable)unavailable.remove();
+     message('Saved default List.');
+   }
+   catch(e){list.value=savedList;message(e.message||String(e));}finally{busy(false);}
+ };
+ disconnect.onclick=async function(){busy(true);
+   try{var r=await send({type:'disconnect'});if(r.error)throw Error(r.error);await load();}
+   catch(e){message(e.message||String(e));}finally{busy(false);}
+ };
+ Pebble.addEventListener('ready',async function(e){
+   if(e.target!=='plugin')return;
+   busy(true);
+   try{await load();}catch(err){message(err.message||String(err));}finally{busy(false);}
+ });
+})();
+</script></body></html>
