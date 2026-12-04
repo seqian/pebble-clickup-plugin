@@ -97,3 +97,91 @@ jobs:
           else
             gh release create "$tag" "$pbw" "${create_args[@]}"
           fi
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    concurrency:
+      group: pebble-clickup-store-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pebble-clickup-plugin
+          path: dist
+      - name: Publish new version to Pebble App Store
+        env:
+          API_BASE: https://appstore-api.repebble.com
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pbws=(dist/pebble-clickup-plugin-v*.pbw)
+          if (( ${#pbws[@]} != 1 )); then
+            echo "::error::Expected exactly one versioned PBW artifact"
+            exit 1
+          fi
+          pbw="${pbws[0]}"
+          version="${pbw##*/pebble-clickup-plugin-v}"
+          version="${version%.pbw}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::Unexpected release version: $version"
+            exit 1
+          fi
+
+          # Only this job can mint an OIDC token; the build job cannot.
+          if ! token="$(curl -fsS --get --data-urlencode "audience=$API_BASE" \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | strings | select(length > 0)')"; then
+            echo "::error::GitHub Actions could not issue a Pebble App Store OIDC token"
+            exit 1
+          fi
+          echo "::add-mask::$token"
+
+          # Avoid attempting to republish an existing version on later merges.
+          apps_json="$(mktemp)"
+          trap 'rm -f "$apps_json"' EXIT
+          if ! status="$(curl -sS -o "$apps_json" -w '%{http_code}' \
+            -H "Authorization: Bearer $token" "$API_BASE/api/v1/developer/me")"; then
+            echo "::error::Could not reach the Pebble App Store developer API"
+            exit 1
+          fi
+          case "$status" in
+            200) ;;
+            401|403)
+              echo "::error::Pebble App Store rejected the GitHub OIDC identity for ${GITHUB_REPOSITORY}@${GITHUB_REF} (HTTP $status). Verify that this repository and ref are authorized for the app in the Pebble Developer Dashboard."
+              exit 1
+              ;;
+            *)
+              echo "::error::Pebble App Store developer lookup failed (HTTP $status)"
+              exit 1
+              ;;
+          esac
+          app_uuid="$(unzip -p "$pbw" appinfo.json | jq -er '.uuid | ascii_downcase')"
+          if ! app="$(jq -ce --arg uuid "$app_uuid" '
+            [.apps[] | select(((.app_uuid // "") | ascii_downcase) == $uuid)]
+            | select(length == 1) | .[0] | select(.app_id | strings | length > 0)
+          ' "$apps_json")"; then
+            echo "::error::Expected one Pebble App Store listing matching UUID $app_uuid"
+            exit 1
+          fi
+          app_id="$(jq -r '.app_id' <<< "$app")"
+          if jq -e --arg version "$version" '(.versions // []) | index($version) != null' <<< "$app" >/dev/null; then
+            echo "Version $version is already published for app $app_id; bump package.json version to release changes."
+            exit 0
+          fi
+
+          if ! curl --fail -sS -o /dev/null -H "Authorization: Bearer $token" \
+            --form-string "version=$version" \
+            --form-string "releaseNotes=Automated release from GitHub main ($GITHUB_SHA)" \
+            --form-string isPublished=true \
+            -F "pbwFile=@$pbw;type=application/octet-stream" \
+            "$API_BASE/api/dashboard/apps/$app_id/releases"; then
+            echo "::error::Pebble App Store release upload failed"
+            exit 1
+          fi
+          echo "Published version $version for Pebble App Store app $app_id."

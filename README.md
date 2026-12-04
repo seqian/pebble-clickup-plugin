@@ -30,3 +30,7 @@ Commit the generated `src/plugin/index.js` when changing `src/plugin/template.js
 3. Verify broker authorization and token exchange with a preview install. Then select a Workspace and List and create a task from Index on a phone.
 
 See the [ClickUp authentication guide](https://developer.clickup.com/docs/authentication) and [Pebble plugin publishing guide](https://developer.repebble.com/guides/plugins/publishing-plugins/).
+
+## Releases
+
+GitHub Actions attaches the verified PBW to a GitHub Release for each successful push to `main`. It also publishes new plugin versions to the Pebble App Store using GitHub OIDC. The Pebble Developer Dashboard must authorize `seqian/pebble-clickup-plugin`, workflow `.github/workflows/pebble.yml`, branch `main`. The workflow matches the Pebble listing by the UUID in the PBW. Bump `version` in `package.json` for each new App Store release.
