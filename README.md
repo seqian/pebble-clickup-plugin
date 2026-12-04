@@ -1,6 +1,6 @@
 # ClickUp for Pebble
 
-A native Pebble plugin that turns spoken Index reminders into ClickUp tasks assigned to the connected user. Based on [Pebble–Asana](https://github.com/seqian/pebble-asana-plugin).
+A native Pebble plugin that turns spoken Index reminders into ClickUp tasks assigned to the connected user. Get it in the [Pebble App Store](https://apps.repebble.com/clickup_a11d5b61c5f6403fa7d41592).
 
 ## Setup
 
