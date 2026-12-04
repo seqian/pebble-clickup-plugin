@@ -1,0 +1,123 @@
+{
+  "name": "pebble-clickup-plugin",
+  "version": "0.1.0",
+  "author": "seqian",
+  "private": true,
+  "description": "Capture ClickUp tasks with Pebble and Index",
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "check": "node --check src/plugin/index.js",
+    "build": "node scripts/build-plugin.mjs"
+  },
+  "pebble": {
+    "displayName": "ClickUp",
+    "uuid": "421400bf-05cf-43f8-986f-c1c74ac0e163",
+    "sdkVersion": "3",
+    "projectType": "plugin",
+    "configPage": "src/config.html",
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "api.clickup.com"
+          ]
+        },
+        "reason": "To load ClickUp workspaces and Lists and create tasks",
+        "required": true
+      }
+    ],
+    "plugin": {
+      "description": "Turn spoken Index reminders into ClickUp tasks assigned to you. Choose a default List or name a different destination, and include a due time when needed.",
+      "script": "src/plugin/index.js",
+      "oauth": {
+        "clickup": {}
+      },
+      "sources": [
+        {
+          "category": "reminders",
+          "items": [
+            "configured"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "configured": [
+              "boolean",
+              "shortText"
+            ]
+          },
+          "supportsMultiple": false,
+          "callerPermissions": [],
+          "suggestedRefreshIntervalSec": 60
+        },
+        {
+          "category": "reminders",
+          "items": [
+            "list"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "destination": [
+              "shortText"
+            ],
+            "url": [
+              "longText"
+            ]
+          },
+          "supportsMultiple": true,
+          "callerPermissions": [],
+          "suggestedRefreshIntervalSec": 900
+        }
+      ],
+      "actions": [
+        {
+          "name": "create_reminder",
+          "description": "Create a ClickUp task assigned to the connected user. Use the configured default List when no destination is specified. To override it, pass instanceId from reminders/list or a uniquely matching list_name. Omit due_iso when no due time is requested.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Task title"
+              },
+              "due_iso": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Optional absolute due instant, including Z or numeric UTC offset"
+              },
+              "timezone": {
+                "type": "string",
+                "description": "IANA time zone for due_iso; required when due_iso supplied"
+              },
+              "instanceId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional ClickUp List ID from reminders/list"
+              },
+              "list_name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional unique ClickUp List name in the selected workspace"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "reminders/list"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        }
+      ]
+    }
+  }
+}
